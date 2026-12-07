@@ -616,7 +616,24 @@ install_pip() {
     pip_install_args+=(--break-system-packages)
   fi
 
-  if ! invoke_with_retry "Install Python requirements" "$pip_cmd" "${pip_install_args[@]}" -r requirements.txt; then
+  local pkg_config_path=""
+  local cflags=""
+  local ldflags=""
+  if [ "$(uname -s)" = "Darwin" ]; then
+    if [ -d "/opt/homebrew/opt/codec2" ]; then
+      pkg_config_path="/opt/homebrew/opt/codec2/lib/pkgconfig"
+      cflags="-I/opt/homebrew/opt/codec2/include"
+      ldflags="-L/opt/homebrew/opt/codec2/lib"
+    elif [ -d "/usr/local/opt/codec2" ]; then
+      pkg_config_path="/usr/local/opt/codec2/lib/pkgconfig"
+      cflags="-I/usr/local/opt/codec2/include"
+      ldflags="-L/usr/local/opt/codec2/lib"
+    fi
+  fi
+
+  if ! invoke_with_retry "Install Python requirements" \
+      env PKG_CONFIG_PATH="$pkg_config_path" CFLAGS="$cflags" LDFLAGS="$ldflags" \
+      "$pip_cmd" "${pip_install_args[@]}" -r requirements.txt; then
     record_failure "Python_packages" "pip_install_failed"
     return 1
   fi
