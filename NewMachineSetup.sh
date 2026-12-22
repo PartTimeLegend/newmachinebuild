@@ -456,7 +456,7 @@ cleanup_unmanaged_homebrew_taps() {
     fi
 
     if ! brew untap "$tap"; then
-      echo "Warning: Unable to untap '$tap'. It is likely still required by an installed formula; remove the dependent formula first." >&2
+      echo "Note: unable to untap '$tap'. It is likely still required by an installed formula; remove the dependent formula first." >&2
     fi
   done
 
@@ -746,13 +746,28 @@ run_post_checks() {
 
   cleanup_unmanaged_homebrew_taps
 
-  if ! invoke_with_retry "Run brew doctor" brew doctor; then
-    if is_ci_environment; then
-      echo "Ignoring brew doctor failure in CI due to hosted-runner Homebrew warnings."
+  if is_ci_environment; then
+    # Hosted runners ship a preinstalled Homebrew whose state this script does
+    # not control (broken bundler symlinks, unbrewed headers, preinstalled
+    # taps). Running brew doctor verbatim turns those runner-image issues
+    # into workflow annotations, so capture the output and summarise it.
+    if [ "$DRY_RUN" = true ]; then
+      echo "[dry-run] Run brew doctor"
     else
-      record_failure "Post_checks" "brew_doctor_failed"
-      success=false
+      local doctor_output doctor_warnings doctor_errors
+      doctor_output=$(mktemp)
+      if brew doctor >"$doctor_output" 2>&1; then
+        echo "brew doctor: no issues found."
+      else
+        doctor_warnings=$(grep -c '^Warning:' "$doctor_output" || true)
+        doctor_errors=$(grep -c '^Error:' "$doctor_output" || true)
+        echo "brew doctor reported ${doctor_errors} error(s) and ${doctor_warnings} warning(s) from the hosted runner's preinstalled Homebrew; ignoring in CI."
+      fi
+      rm -f "$doctor_output"
     fi
+  elif ! invoke_with_retry "Run brew doctor" brew doctor; then
+    record_failure "Post_checks" "brew_doctor_failed"
+    success=false
   fi
 
   [ "$success" = true ]
